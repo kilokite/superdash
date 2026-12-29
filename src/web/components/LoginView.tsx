@@ -32,7 +32,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
       <div className="sd-view-enter w-full max-w-[380px] rounded-2xl border border-[#EAEAEF] bg-white p-7 sd-shadow-card">
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <div className="flex flex-col gap-2.5">
-            <BrandLockup markSize={26} textClassName="text-[22px]" />
+            <BrandLockup markSize={26} playOnMount playOnHover fast />
             <p className="text-[13px] text-[#71717A]">请输入管理密码以访问服务器控制面板</p>
           </div>
 

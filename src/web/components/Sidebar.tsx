@@ -62,28 +62,29 @@ export function Sidebar({
       )}
     >
       <div className="flex h-full w-[256px] flex-col justify-between px-4 pb-[14px] pt-[18px]">
+        {/* Brand Header pinned above scroll area so SVG logo sparks never clip */}
+        <div className="mb-4 flex shrink-0 items-center justify-between">
+          <button
+            type="button"
+            aria-label="SuperDash 服务总览"
+            onClick={() => onSelectView('overview')}
+            className="sd-pressable flex items-center cursor-pointer"
+          >
+            <BrandLockup markSize={24} playOnHover fast />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="收起侧边栏"
+            className="sd-pressable flex h-7 w-7 items-center justify-center rounded-lg border border-[#EAEAEF] bg-white text-[#52525B] sd-shadow-xs hover:border-[#DCDCE4] hover:text-[#111114] cursor-pointer"
+          >
+            <ChevronsLeft className="h-[14px] w-[14px]" />
+          </button>
+        </div>
+
         {/* Top scrollable stack */}
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-0.5">
-          {/* Brand Header (matches Figma 22:36 — OpenShell #FF6AFD + Nico Moji SuperDash + « button) */}
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              aria-label="SuperDash 服务总览"
-              onClick={() => onSelectView('overview')}
-              className="sd-pressable flex items-center cursor-pointer"
-            >
-              <BrandLockup markSize={24} />
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              title="收起侧边栏"
-              className="sd-pressable flex h-7 w-7 items-center justify-center rounded-lg border border-[#EAEAEF] bg-white text-[#52525B] sd-shadow-xs hover:border-[#DCDCE4] hover:text-[#111114] cursor-pointer"
-            >
-              <ChevronsLeft className="h-[14px] w-[14px]" />
-            </button>
-          </div>
 
           {/* Primary Navigation */}
           <nav className="flex flex-col gap-[3px]">

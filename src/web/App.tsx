@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AddPanelDialog } from '@/components/AddPanelDialog';
 import { AgentDocDialog } from '@/components/AgentDocDialog';
+import { BrandSplash } from '@/components/BrandMark';
 import { EmptyState } from '@/components/EmptyState';
 import { LoginView } from '@/components/LoginView';
 import { Overview } from '@/components/Overview';
@@ -18,11 +19,21 @@ import {
   type TaskRecord,
 } from '@/lib/api';
 
+declare global {
+  interface Window {
+    __SD_BOOT_START__?: number;
+  }
+}
+
 export function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(true);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authSource, setAuthSource] = useState<'config' | 'env' | 'none'>('none');
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [postLoginSplash, setPostLoginSplash] = useState<'none' | 'show' | 'fading'>('none');
+  const postLoginStartRef = useRef<number>(0);
+
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [panels, setPanels] = useState<PanelInfo[]>([]);
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
@@ -54,6 +65,8 @@ export function App() {
       if (err instanceof Error && err.message === 'UNAUTHORIZED') {
         setAuthenticated(false);
       }
+    } finally {
+      setInitialLoaded(true);
     }
   }, []);
 
@@ -118,6 +131,58 @@ export function App() {
     };
   }, [authReady, authenticated, loadAll, loadPanels, loadTasks]);
 
+  // Smoothly dismiss the initial full-screen white SVG boot splash once auth & panels are ready
+  const bootReady = authReady && (!authenticated || initialLoaded);
+
+  useEffect(() => {
+    if (!bootReady) return;
+    const splash = document.getElementById('sd-boot-splash');
+    if (!splash || splash.dataset.dismissed === '1') return;
+
+    const bootStart = window.__SD_BOOT_START__ ?? 0;
+    const elapsed = Math.max(0, performance.now() - bootStart);
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const minVisibleMs = prefersReduced ? 100 : 1220;
+    const waitMs = Math.max(0, minVisibleMs - elapsed);
+
+    let removeTimer: number | undefined;
+    const fadeTimer = window.setTimeout(() => {
+      splash.dataset.dismissed = '1';
+      splash.classList.add('sd-splash-out');
+      removeTimer = window.setTimeout(() => {
+        splash.remove();
+      }, 400);
+    }, waitMs);
+
+    return () => {
+      window.clearTimeout(fadeTimer);
+      if (removeTimer !== undefined) window.clearTimeout(removeTimer);
+    };
+  }, [bootReady]);
+
+  // Smoothly dismiss the post-login full-screen white SVG splash once panels load
+  useEffect(() => {
+    if (postLoginSplash !== 'show' || !initialLoaded) return;
+    const elapsed = Math.max(0, performance.now() - postLoginStartRef.current);
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const minVisibleMs = prefersReduced ? 100 : 1180;
+    const waitMs = Math.max(0, minVisibleMs - elapsed);
+
+    const fadeTimer = window.setTimeout(() => {
+      setPostLoginSplash('fading');
+    }, waitMs);
+
+    return () => window.clearTimeout(fadeTimer);
+  }, [postLoginSplash, initialLoaded]);
+
+  useEffect(() => {
+    if (postLoginSplash !== 'fading') return;
+    const clearTimer = window.setTimeout(() => {
+      setPostLoginSplash('none');
+    }, 400);
+    return () => window.clearTimeout(clearTimer);
+  }, [postLoginSplash]);
+
   useEffect(() => {
     if (activeView !== 'overview' && panels.length > 0 && !panels.some((p) => p.id === activeView)) {
       setActiveView('overview');
@@ -159,6 +224,8 @@ export function App() {
 
   const handleLogout = async () => {
     await api.logout();
+    setInitialLoaded(false);
+    setPostLoginSplash('none');
     setAuthenticated(false);
   };
 
@@ -167,11 +234,30 @@ export function App() {
   }
 
   if (!authenticated) {
-    return <LoginView onSuccess={() => setAuthenticated(true)} />;
+    return (
+      <LoginView
+        onSuccess={() => {
+          setInitialLoaded(false);
+          postLoginStartRef.current = performance.now();
+          setPostLoginSplash('show');
+          setAuthenticated(true);
+        }}
+      />
+    );
+  }
+
+  if (!initialLoaded) {
+    return (
+      <div className="h-screen w-screen bg-white">
+        {postLoginSplash !== 'none' && <BrandSplash fading={postLoginSplash === 'fading'} />}
+      </div>
+    );
   }
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-white text-[#111114]">
+      {postLoginSplash !== 'none' && <BrandSplash fading={postLoginSplash === 'fading'} />}
+
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(true)}

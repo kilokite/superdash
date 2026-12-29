@@ -274,3 +274,25 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 }
+
+/* SuperDash Precision Vector Brand Logo (Zero-Blur Native SVG SMIL) */
+.sd-brand-svg {
+  overflow: visible;
+  display: block;
+}
+
+/* Pure opacity-only splash fade so vector never rasterizes/blurs on exit */
+.sd-splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sd-splash-overlay.sd-splash-out {
+  opacity: 0;
+  pointer-events: none;
+}
