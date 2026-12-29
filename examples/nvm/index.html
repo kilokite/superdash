@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Node.js (NVM)</title>
+    <link rel="stylesheet" href="/shared/panel.css" />
+  </head>
+  <body>
+    <div class="page">
+      <!-- Header -->
+      <div class="col">
+        <div class="row">
+          <h1>Node.js 运行时 (NVM)</h1>
+          <span class="badge badge-success">
+            <span class="dot dot-success"></span>
+            <span id="defaultBadge">默认 v20.18.1</span>
+          </span>
+        </div>
+        <p class="subtitle">管理服务器已安装的 Node.js 版本，安装操作自动以异步后台任务执行</p>
+      </div>
+
+      <!-- Quick Install Card -->
+      <div class="card col" style="gap: 14px">
+        <div class="col" style="gap: 4px">
+          <h2>安装新版本</h2>
+          <p class="subtitle" style="font-size: 12px">
+            调用 POST ./api/install?async=1&amp;lock=nvm，后台独立进程执行，切换板块或刷新网页均不会中断
+          </p>
+        </div>
+
+        <div class="row" style="flex-wrap: wrap">
+          <input id="verInput" class="input mono" value="22.12.0" style="width: 240px" placeholder="例如 22.12.0" />
+          <button id="btnInstall" class="btn btn-primary">安装此版本</button>
+          <button class="btn btn-sm" data-preset="22.12.0">v22 LTS</button>
+          <button class="btn btn-sm" data-preset="20.18.1">v20 LTS</button>
+          <button class="btn btn-sm" data-preset="18.20.4">v18 LTS</button>
+        </div>
+      </div>
+
+      <!-- Installed Versions Table -->
+      <div class="col" style="gap: 12px">
+        <div class="row-between">
+          <h2>本地版本列表</h2>
+          <span id="modeHint" class="subtitle" style="font-size: 12px"></span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 200px">版本号</th>
+                <th style="width: 200px">状态</th>
+                <th style="width: 160px">附带 npm</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="verBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let state = { defaultVersion: '', versions: [] };
+      let activeInstallTask = null;
+
+      async function loadState() {
+        const [listRes, tasksRes] = await Promise.all([
+          fetch('./api/list').then((r) => r.json()),
+          fetch('/api/tasks?panel=nvm&status=running').then((r) => r.json()),
+        ]);
+
+        state = listRes;
+        activeInstallTask = (tasksRes.tasks || []).find((t) => t.action === 'install') || null;
+
+        document.getElementById('defaultBadge').textContent = `默认 ${state.defaultVersion}`;
+        document.getElementById('modeHint').textContent =
+          state.mode === 'preview' ? '本地预览模式（部署到带 NVM 的 Linux 将执行真实安装）' : '已连接系统 NVM';
+
+        const btn = document.getElementById('btnInstall');
+        btn.disabled = Boolean(activeInstallTask);
+        btn.textContent = activeInstallTask ? '后台安装中...' : '安装此版本';
+
+        renderTable();
+      }
+
+      function renderTable() {
+        const rows = [];
+
+        if (activeInstallTask) {
+          const pct = activeInstallTask.progress !== null ? `${activeInstallTask.progress}%` : '进行中';
+          rows.push(`
+            <tr>
+              <td class="mono" style="font-weight: 500">${activeInstallTask.label || '安装新版本'}</td>
+              <td>
+                <span class="badge badge-warning">
+                  <span class="dot dot-warning"></span>
+                  下载校验中 ${pct}
+                </span>
+              </td>
+              <td class="muted">安装中...</td>
+              <td>
+                <button class="link-btn" onclick="openTaskDrawer('${activeInstallTask.id}')">查看右侧日志 →</button>
+              </td>
+            </tr>
+          `);
+        }
+
+        for (const v of state.versions || []) {
+          const isDef = v.version === state.defaultVersion;
+          rows.push(`
+            <tr>
+              <td class="mono" style="font-weight: 500">${v.version}${v.lts ? ' (LTS)' : ''}</td>
+              <td>
+                ${
+                  isDef
+                    ? '<span class="badge badge-success"><span class="dot dot-success"></span>当前默认</span>'
+                    : '<span class="badge">已安装</span>'
+                }
+              </td>
+              <td class="mono muted">${v.npm ? 'npm ' + v.npm : '-'}</td>
+              <td>
+                ${
+                  isDef
+                    ? '<span class="muted">使用中</span>'
+                    : `<div class="row" style="gap: 14px">
+                        <button class="link-btn" onclick="setDefault('${v.version}')">设为默认</button>
+                        <button class="link-btn link-btn-muted" onclick="uninstallVer('${v.version}')">卸载</button>
+                       </div>`
+                }
+              </td>
+            </tr>
+          `);
+        }
+
+        document.getElementById('verBody').innerHTML = rows.join('');
+      }
+
+      window.openTaskDrawer = (taskId) => {
+        window.parent.postMessage({ type: 'superdash:openTasks', taskId }, '*');
+      };
+
+      window.setDefault = async (version) => {
+        await fetch('./api/use', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version }),
+        });
+        await loadState();
+        window.parent.postMessage({ type: 'superdash:refresh' }, '*');
+      };
+
+      window.uninstallVer = async (version) => {
+        if (!confirm(`确认卸载 Node.js ${version} 吗？`)) return;
+        const res = await fetch('./api/uninstall', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          alert(err.stderr || '卸载失败');
+          return;
+        }
+        await loadState();
+        window.parent.postMessage({ type: 'superdash:refresh' }, '*');
+      };
+
+      document.querySelectorAll('[data-preset]').forEach((b) => {
+        b.addEventListener('click', () => {
+          document.getElementById('verInput').value = b.dataset.preset;
+        });
+      });
+
+      document.getElementById('btnInstall').addEventListener('click', async () => {
+        const version = document.getElementById('verInput').value.trim();
+        if (!version) return;
+        const label = encodeURIComponent(`nvm install v${version.replace(/^v/, '')}`);
+        const res = await fetch(`./api/install?async=1&lock=nvm&label=${label}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version }),
+        });
+        const data = await res.json();
+        if (data.taskId) {
+          window.parent.postMessage({ type: 'superdash:openTasks', taskId: data.taskId }, '*');
+        }
+        await loadState();
+      });
+
+      // Keep UI in sync with background task events
+      const es = new EventSource('/api/events');
+      es.addEventListener('task_updated', () => loadState());
+      window.addEventListener('beforeunload', () => es.close());
+
+      loadState();
+    </script>
+  </body>
+</html>

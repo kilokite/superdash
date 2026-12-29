@@ -1,0 +1,10 @@
+{
+  "name": "Nginx",
+  "category": "REVERSE PROXY",
+  "description": "反向代理与静态资源网关，支持站点开关、配置在线编辑、语法校验与实时日志流。",
+  "port": "80 / 443",
+  "version": "v1.24.0",
+  "iconColor": "charcoal",
+  "order": 1,
+  "statusAction": "status"
+}

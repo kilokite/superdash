@@ -1,0 +1,9 @@
+{
+  "name": "Node.js (NVM)",
+  "category": "RUNTIME · NVM",
+  "description": "多版本 Node.js 运行时管理，安装操作自动以后台异步任务执行，支持实时日志流与断线续看。",
+  "version": "v20.18.1",
+  "iconColor": "orange",
+  "order": 2,
+  "statusAction": "list"
+}

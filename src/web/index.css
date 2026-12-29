@@ -1,0 +1,276 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: #ffffff;
+  --foreground: #111114;
+  --card: #ffffff;
+  --card-foreground: #111114;
+  --surface: #f5f5f7;
+  --popover: #ffffff;
+  --popover-foreground: #111114;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f6;
+  --secondary-foreground: #111114;
+  --muted: #f1f1f4;
+  --muted-foreground: #71717a;
+  --subtle-foreground: #9a9aa6;
+  --accent: #ebebef;
+  --accent-foreground: #111114;
+  --destructive: #ef4444;
+  --border: #eaeaef;
+  --divider: #efeff3;
+  --tree-line: #d8d8e0;
+  --input: #eaeaef;
+  --ring: #18181b;
+  --radius: 0.75rem;
+  --sidebar: #f7f7f9;
+  --sidebar-foreground: #111114;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ebebef;
+  --sidebar-accent-foreground: #111114;
+  --sidebar-border: #efeff3;
+  --sidebar-ring: #18181b;
+  --terminal-bg: #111114;
+  --terminal-fg: #e4e4e7;
+  --brand-orange: #f97316;
+  --brand-magenta: #ff6afd;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@layer base {
+  body {
+    font-family: "Geist", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+    margin: 0;
+    @apply bg-background text-foreground;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  * {
+    @apply border-border outline-ring/50;
+  }
+}
+
+.font-brand {
+  font-family: "Nico Moji", "Geist", "Noto Sans SC", sans-serif;
+}
+
+.sd-shadow-xs {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.045);
+}
+
+.sd-shadow-card {
+  box-shadow:
+    0 2px 6px -1px rgba(0, 0, 0, 0.035),
+    0 1px 2px rgba(0, 0, 0, 0.025);
+}
+
+.sheet-shadow {
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.1);
+}
+
+.dialog-shadow {
+  box-shadow:
+    0 20px 50px -12px rgba(17, 17, 20, 0.14),
+    0 2px 8px rgba(17, 17, 20, 0.04);
+}
+
+/* Restrained, buttery motion primitives */
+@keyframes sd-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sd-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  75%,
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+@keyframes sd-dot-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.sd-view-enter {
+  animation: sd-fade-rise 280ms var(--ease-out-expo) both;
+}
+
+.sd-stagger-1 {
+  animation: sd-fade-rise 320ms var(--ease-out-expo) 40ms both;
+}
+
+.sd-stagger-2 {
+  animation: sd-fade-rise 340ms var(--ease-out-expo) 85ms both;
+}
+
+.sd-stagger-3 {
+  animation: sd-fade-rise 360ms var(--ease-out-expo) 130ms both;
+}
+
+.sd-card-interactive {
+  transition:
+    border-color 180ms ease,
+    box-shadow 200ms var(--ease-out-expo),
+    background-color 180ms ease;
+}
+
+.sd-card-interactive:hover {
+  border-color: #d8d8e2;
+  box-shadow:
+    0 3px 10px -4px rgba(17, 17, 20, 0.06),
+    0 1px 2px rgba(17, 17, 20, 0.03);
+}
+
+.sd-pressable {
+  transition:
+    transform 160ms var(--ease-out-expo),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.sd-pressable:active {
+  transform: scale(0.975);
+}
+
+/* Smooth CSS-grid accordion for collapsible sidebar tree & prompt customizer */
+.sd-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--ease-out-expo),
+    opacity 200ms ease;
+}
+
+.sd-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.sd-accordion > div {
+  overflow: hidden;
+}
+
+/* Live pulsing status ring */
+.sd-live-dot {
+  position: relative;
+}
+
+.sd-live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: sd-pulse-ring 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.sd-dot-cell {
+  animation: sd-dot-in 320ms var(--ease-out-expo) both;
+  transition:
+    background-color 280ms ease,
+    transform 240ms var(--ease-out-expo),
+    opacity 240ms ease;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.38);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-view-enter,
+  .sd-stagger-1,
+  .sd-stagger-2,
+  .sd-stagger-3,
+  .sd-dot-cell,
+  .sd-live-dot::after {
+    animation: none !important;
+  }
+  .sd-card-interactive,
+  .sd-pressable,
+  .sd-accordion {
+    transition: none !important;
+  }
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) * 0.667);
+  --radius-md: calc(var(--radius) * 0.833);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.333);
+  --radius-2xl: calc(var(--radius) * 1.5);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-surface: var(--surface);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}

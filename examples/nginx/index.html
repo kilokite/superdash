@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nginx</title>
+    <link rel="stylesheet" href="/shared/panel.css" />
+  </head>
+  <body>
+    <div class="page">
+      <!-- Hero header -->
+      <div class="row-between">
+        <div class="col">
+          <div class="row">
+            <h1>Nginx 反向代理</h1>
+            <span id="statusBadge" class="badge badge-success">
+              <span class="dot dot-success"></span>
+              <span id="statusText">运行中</span>
+            </span>
+            <span id="versionText" class="mono muted" style="font-size: 12px">v1.24.0</span>
+          </div>
+          <p id="confDesc" class="subtitle">
+            配置目录 /etc/nginx/conf.d/，操作由 panels/nginx/actions/ 独立脚本执行
+          </p>
+        </div>
+
+        <div class="row">
+          <button class="btn" id="btnTest">校验配置</button>
+          <button class="btn btn-primary" id="btnReload">平滑重载</button>
+          <button class="btn btn-danger" id="btnRestart">重启</button>
+        </div>
+      </div>
+
+      <!-- 4 KPI Tonal Cards -->
+      <div class="kpi-grid">
+        <div class="kpi">
+          <span class="kpi-label">已启用站点</span>
+          <span class="kpi-value" id="kpiSites">-</span>
+          <span class="kpi-sub" id="kpiSitesSub">正在读取站点配置</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">当前活跃连接</span>
+          <span class="kpi-value" id="kpiConn">-</span>
+          <span class="kpi-sub">Reading 2  Writing 14  Waiting 112</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">配置语法校验</span>
+          <span class="kpi-value" id="kpiSyntax">通过</span>
+          <span class="kpi-sub" id="kpiSyntaxSub">点击右上角可随时执行 nginx -t</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">今日 5xx 错误</span>
+          <span class="kpi-value" id="kpiErr">0</span>
+          <span class="kpi-sub">来源 /var/log/nginx/error.log</span>
+        </div>
+      </div>
+
+      <!-- Segmented Tabs -->
+      <div class="row-between">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="sites">反代站点 (<span id="tabCount">0</span>)</button>
+          <button class="tab" data-tab="config">配置文件编辑</button>
+          <button class="tab" data-tab="logs">实时日志 (SSE)</button>
+        </div>
+      </div>
+
+      <!-- Tab 1: Sites Table -->
+      <div id="view-sites" class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>域名与配置文件</th>
+              <th>上游目标</th>
+              <th>HTTPS 证书</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="sitesBody"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab 2: Config Editor -->
+      <div id="view-config" class="card col" style="display: none; gap: 14px">
+        <div class="row-between">
+          <div class="row">
+            <select id="confSelect" class="input mono" style="min-width: 220px"></select>
+            <span id="confPathLabel" class="mono muted" style="font-size: 12px"></span>
+          </div>
+          <div class="row">
+            <span class="muted" style="font-size: 12px">保存前自动备份并执行 nginx -t</span>
+            <button class="btn btn-primary" id="btnSaveConf">校验并保存</button>
+          </div>
+        </div>
+        <textarea id="confEditor" class="code-editor" spellcheck="false"></textarea>
+      </div>
+
+      <!-- Tab 3: Live SSE Logs -->
+      <div id="view-logs" class="terminal" style="display: none">
+        <div class="row-between">
+          <div class="row">
+            <span class="dot dot-success"></span>
+            <span style="font-size: 12px; font-weight: 500">SSE 实时日志流</span>
+            <span id="logSourceLabel" class="mono muted" style="font-size: 11px">error.log</span>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm" id="btnLogError" style="background: #27272a; color: #fafafa">error.log</button>
+            <button class="btn btn-sm" id="btnLogAccess" style="background: #18181b; color: #a1a1aa">access.log</button>
+          </div>
+        </div>
+        <pre id="liveLogPre" class="terminal-pre" style="min-height: 220px">正在连接日志流...</pre>
+      </div>
+
+      <!-- Bottom Recent Command Console -->
+      <div class="terminal">
+        <div class="row-between">
+          <div class="row">
+            <span id="termDot" class="dot dot-success"></span>
+            <span style="font-size: 12px; font-weight: 500">最近脚本输出</span>
+            <span id="termCmd" class="mono muted" style="font-size: 11px">POST ./api/test</span>
+          </div>
+          <span id="termMeta" class="mono muted" style="font-size: 11px">就绪</span>
+        </div>
+        <pre id="termOut" class="terminal-pre">$ nginx -t
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful</pre>
+      </div>
+    </div>
+
+    <script>
+      let sites = [];
+      let logStream = null;
+      let currentLogFile = 'error';
+
+      function setTerminal(endpoint, output, ok, ms) {
+        document.getElementById('termCmd').textContent = endpoint;
+        document.getElementById('termOut').textContent = output || '(无输出)';
+        document.getElementById('termDot').style.background = ok ? '#10b981' : '#ef4444';
+        document.getElementById('termMeta').textContent = `${ok ? 'exit 0' : 'failed'}  ${ms ? (ms / 1000).toFixed(1) + 's' : ''}`;
+      }
+
+      async function loadStatusAndSites() {
+        const [st, sRes] = await Promise.all([
+          fetch('./api/status').then((r) => r.json()),
+          fetch('./api/sites').then((r) => r.json()),
+        ]);
+
+        document.getElementById('statusText').textContent = st.statusText || '运行中';
+        document.getElementById('versionText').textContent = st.version || 'v1.24.0';
+        document.getElementById('kpiSites').textContent = `${st.enabledSites} / ${st.totalSites}`;
+        document.getElementById('kpiSitesSub').textContent =
+          st.mode === 'preview'
+            ? '本地预览模式（部署到 Linux 将自动接入真实 Nginx）'
+            : `已读取 ${st.confDir}`;
+        document.getElementById('kpiConn').textContent = String(st.activeConnections ?? 0);
+        document.getElementById('kpiErr').textContent = String(st.error5xxToday ?? 0);
+
+        sites = sRes.sites || [];
+        document.getElementById('tabCount').textContent = String(sites.length);
+        renderSites();
+        renderConfigOptions();
+      }
+
+      function renderSites() {
+        const tbody = document.getElementById('sitesBody');
+        tbody.innerHTML = sites
+          .map(
+            (s) => `
+          <tr>
+            <td>
+              <div class="row" style="gap: 12px">
+                <span class="mono" style="font-weight: 500">${s.domain}</span>
+                <span class="mono muted" style="font-size: 11px">${s.file}</span>
+              </div>
+            </td>
+            <td class="mono muted">${s.upstream}</td>
+            <td>
+              <span class="badge ${s.ssl.includes('HTTPS') ? 'badge-info' : ''}">${s.ssl}</span>
+            </td>
+            <td>
+              <span class="badge ${s.enabled ? 'badge-success' : ''}">
+                ${s.enabled ? '<span class="dot dot-success"></span>已启用' : '已停用'}
+              </span>
+            </td>
+            <td>
+              <div class="row" style="gap: 14px">
+                <button class="link-btn" onclick="openConfig('${s.file}')">编辑配置</button>
+                <button class="link-btn link-btn-muted" onclick="toggleSite('${s.file}')">
+                  ${s.enabled ? '停用' : '启用'}
+                </button>
+              </div>
+            </td>
+          </tr>`
+          )
+          .join('');
+      }
+
+      function renderConfigOptions() {
+        const sel = document.getElementById('confSelect');
+        const prev = sel.value;
+        sel.innerHTML = sites.map((s) => `<option value="${s.file}">${s.file}</option>`).join('');
+        if (prev && sites.some((s) => s.file === prev)) sel.value = prev;
+      }
+
+      async function loadConfig(file) {
+        if (!file) return;
+        const data = await fetch(`./api/config?file=${encodeURIComponent(file)}`).then((r) => r.json());
+        document.getElementById('confPathLabel').textContent = data.path || file;
+        document.getElementById('confEditor').value = data.content || '';
+      }
+
+      window.openConfig = async (file) => {
+        switchTab('config');
+        document.getElementById('confSelect').value = file;
+        await loadConfig(file);
+      };
+
+      window.toggleSite = async (file) => {
+        const t0 = Date.now();
+        await fetch('./api/sites', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ op: 'toggle', file }),
+        });
+        await loadStatusAndSites();
+        setTerminal('POST ./api/sites', `已切换站点状态: ${file}`, true, Date.now() - t0);
+        window.parent.postMessage({ type: 'superdash:refresh' }, '*');
+      };
+
+      async function runAction(action, confirmMsg) {
+        if (confirmMsg && !confirm(confirmMsg)) return;
+        const t0 = Date.now();
+        const res = await fetch(`./api/${action}`, { method: 'POST' });
+        const data = await res.json();
+        const out = [data.stdout, data.stderr].filter(Boolean).join('\n');
+        setTerminal(`POST ./api/${action}`, out, res.ok && data.ok !== false, Date.now() - t0);
+        if (action === 'test') {
+          document.getElementById('kpiSyntax').textContent = res.ok ? '通过' : '失败';
+          document.getElementById('kpiSyntaxSub').textContent = res.ok ? '刚刚验证无语法错误' : '请检查下方报错输出';
+        }
+        window.parent.postMessage({ type: 'superdash:refresh' }, '*');
+      }
+
+      function stopLogs() {
+        if (logStream) {
+          logStream.close();
+          logStream = null;
+        }
+      }
+
+      function startLogs(kind) {
+        stopLogs();
+        currentLogFile = kind;
+        document.getElementById('logSourceLabel').textContent = `${kind}.log`;
+        const pre = document.getElementById('liveLogPre');
+        pre.textContent = '';
+        logStream = new EventSource(`./api/logs?stream=1&file=${kind}`);
+        logStream.onmessage = (e) => {
+          const { text } = JSON.parse(e.data);
+          pre.textContent += text;
+          pre.scrollTop = pre.scrollHeight;
+        };
+      }
+
+      function switchTab(name) {
+        document.querySelectorAll('.tab').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tab === name);
+        });
+        ['sites', 'config', 'logs'].forEach((id) => {
+          document.getElementById(`view-${id}`).style.display = id === name ? '' : 'none';
+        });
+        if (name === 'config') {
+          loadConfig(document.getElementById('confSelect').value);
+          stopLogs();
+        } else if (name === 'logs') {
+          startLogs(currentLogFile);
+        } else {
+          stopLogs();
+        }
+      }
+
+      document.querySelectorAll('.tab').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.getElementById('confSelect').addEventListener('change', (e) => loadConfig(e.target.value));
+      document.getElementById('btnTest').addEventListener('click', () => runAction('test'));
+      document.getElementById('btnReload').addEventListener('click', () => runAction('reload'));
+      document.getElementById('btnRestart').addEventListener('click', () => runAction('restart', '确认重启 Nginx 服务吗？'));
+      document.getElementById('btnSaveConf').addEventListener('click', async () => {
+        const file = document.getElementById('confSelect').value;
+        const content = document.getElementById('confEditor').value;
+        const t0 = Date.now();
+        const res = await fetch('./api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file, content }),
+        });
+        const data = await res.json();
+        setTerminal(
+          'POST ./api/config',
+          data.output || data.stderr || data.stdout || JSON.stringify(data),
+          res.ok,
+          Date.now() - t0
+        );
+      });
+      document.getElementById('btnLogError').addEventListener('click', () => startLogs('error'));
+      document.getElementById('btnLogAccess').addEventListener('click', () => startLogs('access'));
+      window.addEventListener('beforeunload', stopLogs);
+
+      loadStatusAndSites();
+    </script>
+  </body>
+</html>
