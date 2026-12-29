@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  CalendarClock,
   ChevronDown,
   ChevronsLeft,
   Clock,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import { BrandLockup } from '@/components/BrandMark';
 import { PanelIcon } from '@/components/PanelIcon';
-import type { PanelInfo, SystemInfo, TaskRecord } from '@/lib/api';
+import type { PanelInfo, ScheduleItem, SystemInfo, TaskRecord } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 interface SidebarProps {
@@ -22,8 +23,9 @@ interface SidebarProps {
   system: SystemInfo | null;
   panels: PanelInfo[];
   tasks: TaskRecord[];
-  activeView: 'overview' | string;
-  onSelectView: (view: 'overview' | string) => void;
+  schedules: ScheduleItem[];
+  activeView: 'overview' | 'schedules' | string;
+  onSelectView: (view: 'overview' | 'schedules' | string) => void;
   runningTasks: TaskRecord[];
   onOpenTasks: (taskId?: string, initialTab?: 'all' | 'running' | 'completed') => void;
   onOpenAgentDoc: () => void;
@@ -36,6 +38,7 @@ export function Sidebar({
   system,
   panels,
   tasks,
+  schedules,
   activeView,
   onSelectView,
   runningTasks,
@@ -52,6 +55,7 @@ export function Sidebar({
   }
 
   const onlinePanelCount = panels.filter((p) => p.status === 'running' || p.status === 'warning').length;
+  const enabledSchedulesCount = schedules.filter((s) => s.enabled).length;
 
   return (
     <aside
@@ -100,6 +104,34 @@ export function Sidebar({
             >
               <Home className="h-4 w-4 shrink-0 text-[#52525B]" strokeWidth={1.8} />
               <span>服务总览</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelectView('schedules')}
+              className={cn(
+                'sd-pressable flex h-9 w-full items-center justify-between rounded-[10px] px-2.5 text-[13px] cursor-pointer',
+                activeView === 'schedules'
+                  ? 'bg-[#EBEBEF] font-medium text-[#111114]'
+                  : 'text-[#111114]/85 hover:bg-[#EBEBEF]/60 hover:text-[#111114]'
+              )}
+            >
+              <span className="flex items-center gap-2.5">
+                <CalendarClock className="h-4 w-4 shrink-0 text-[#52525B]" strokeWidth={1.8} />
+                <span>定时任务</span>
+              </span>
+              {schedules.length > 0 && (
+                <span
+                  className={cn(
+                    'inline-flex h-[18px] items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-medium',
+                    enabledSchedulesCount > 0
+                      ? 'bg-[#EAFBF0] text-[#15803D]'
+                      : 'bg-[#EBEBEF] text-[#71717A]'
+                  )}
+                >
+                  {enabledSchedulesCount}/{schedules.length}
+                </span>
+              )}
             </button>
 
             <button

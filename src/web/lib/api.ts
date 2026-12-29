@@ -15,12 +15,14 @@ export interface PanelInfo {
   iconColor: string;
   actionsCount: number;
   actions: string[];
+  schedulesCount?: number;
   status: ServiceStatus;
   statusText: string;
   updatedAt: string;
 }
 
 export type TaskStatus = 'running' | 'success' | 'failed' | 'cancelled';
+export type TaskTrigger = 'manual' | 'schedule';
 
 export interface TaskRecord {
   id: string;
@@ -30,6 +32,8 @@ export interface TaskRecord {
   method: string;
   endpoint: string;
   mode: 'async' | 'sync';
+  trigger?: TaskTrigger;
+  scheduleId?: string;
   lock?: string;
   label?: string;
   status: TaskStatus;
@@ -39,6 +43,56 @@ export interface TaskRecord {
   startedAt: string;
   endedAt: string | null;
   durationMs: number | null;
+}
+
+export type ScheduleLastStatus = TaskStatus | 'skipped' | null;
+
+export interface ScheduleItem {
+  key: string;
+  id: string;
+  panel: string;
+  panelName: string;
+  panelIconUrl: string | null;
+  panelIconName: string | null;
+  panelIconColor: string;
+  name: string;
+  description: string;
+  action: string;
+  scriptFile: string | null;
+  scriptMissing: boolean;
+  defaultCron: string;
+  cron: string;
+  cronLabel: string;
+  cronCustomized: boolean;
+  cronValid: boolean;
+  cronError?: string;
+  defaultEnabled: boolean;
+  enabled: boolean;
+  lock: string;
+  timeoutSec: number;
+  hasBody: boolean;
+  nextRuns: string[];
+  runningTaskId: string | null;
+  lastRunAt: string | null;
+  lastTaskId: string | null;
+  lastStatus: ScheduleLastStatus;
+  lastDurationMs: number | null;
+  lastExitCode: number | null;
+  runCount: number;
+}
+
+export interface SchedulesResponse {
+  schedules: ScheduleItem[];
+  timezone: string;
+  serverTime: string;
+}
+
+export interface CronPreviewResponse {
+  valid: boolean;
+  error?: string;
+  label?: string;
+  nextRuns?: string[];
+  timezone?: string;
 }
 
 export interface SystemInfo {
@@ -86,8 +140,9 @@ async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
     try {
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; message?: string };
       if (data?.error) message = data.error;
+      else if (data?.message) message = data.message;
     } catch {
       const text = await res.text();
       if (text) message = text;
@@ -128,6 +183,40 @@ export const api = {
     }),
   clearCompletedTasks: () =>
     reqJson<{ ok: boolean; removed: number }>('/api/tasks/completed', { method: 'DELETE' }),
+  getSchedules: (panel?: string) =>
+    reqJson<SchedulesResponse>(
+      panel ? `/api/schedules?panel=${encodeURIComponent(panel)}` : '/api/schedules'
+    ),
+  updateSchedule: (
+    panel: string,
+    id: string,
+    patch: { enabled?: boolean; cron?: string; resetCron?: boolean }
+  ) =>
+    reqJson<{ ok: boolean; schedule: ScheduleItem }>(
+      `/api/schedules/${encodeURIComponent(panel)}/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      }
+    ),
+  runSchedule: (panel: string, id: string) =>
+    reqJson<{ ok: boolean; taskId: string; task: TaskRecord; conflict?: boolean }>(
+      `/api/schedules/${encodeURIComponent(panel)}/${encodeURIComponent(id)}/run`,
+      { method: 'POST' }
+    ),
+  setScheduleTimezone: (timezone: string) =>
+    reqJson<{ ok: boolean; timezone: string }>('/api/schedules/timezone', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timezone }),
+    }),
+  previewCron: (cron: string) =>
+    reqJson<CronPreviewResponse>('/api/schedules/preview-cron', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cron }),
+    }),
   getAgentDoc: () => reqJson<{ path: string; content: string }>('/api/agent-doc'),
   getPromptConfig: () => reqJson<{ config: PromptConfig }>('/api/prompt-config'),
   savePromptConfig: (config: PromptConfig) =>

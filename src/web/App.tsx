@@ -7,14 +7,17 @@ import { LoginView } from '@/components/LoginView';
 import { Overview } from '@/components/Overview';
 import { PanelView } from '@/components/PanelView';
 import { PasswordDialog } from '@/components/PasswordDialog';
+import { SchedulesView } from '@/components/SchedulesView';
 import { Sidebar } from '@/components/Sidebar';
 import { TaskSheet } from '@/components/TaskSheet';
 import { TopBar } from '@/components/TopBar';
+import { Toaster } from '@/components/ui/sonner';
 import {
   api,
   DEFAULT_PROMPT_CONFIG,
   type PanelInfo,
   type PromptConfig,
+  type ScheduleItem,
   type SystemInfo,
   type TaskRecord,
 } from '@/lib/api';
@@ -37,8 +40,10 @@ export function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [panels, setPanels] = useState<PanelInfo[]>([]);
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [scheduleTimezone, setScheduleTimezone] = useState<string>('Asia/Shanghai');
   const [promptConfig, setPromptConfig] = useState<PromptConfig>(DEFAULT_PROMPT_CONFIG);
-  const [activeView, setActiveView] = useState<'overview' | string>('overview');
+  const [activeView, setActiveView] = useState<'overview' | 'schedules' | string>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [taskSheetOpen, setTaskSheetOpen] = useState(false);
   const [taskSheetFilter, setTaskSheetFilter] = useState<'all' | 'running' | 'completed'>('all');
@@ -51,15 +56,18 @@ export function App() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [sys, pRes, tRes, promptRes] = await Promise.all([
+      const [sys, pRes, tRes, sRes, promptRes] = await Promise.all([
         api.getSystem(),
         api.getPanels(),
         api.getTasks(),
+        api.getSchedules().catch(() => ({ schedules: [], timezone: 'Asia/Shanghai', serverTime: '' })),
         api.getPromptConfig().catch(() => ({ config: DEFAULT_PROMPT_CONFIG })),
       ]);
       setSystem(sys);
       setPanels(pRes.panels);
       setTasks(tRes.tasks);
+      setSchedules(sRes.schedules);
+      if (sRes.timezone) setScheduleTimezone(sRes.timezone);
       setPromptConfig(promptRes.config);
     } catch (err) {
       if (err instanceof Error && err.message === 'UNAUTHORIZED') {
@@ -83,6 +91,16 @@ export function App() {
     try {
       const pRes = await api.getPanels();
       setPanels(pRes.panels);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadSchedules = useCallback(async () => {
+    try {
+      const sRes = await api.getSchedules();
+      setSchedules(sRes.schedules);
+      if (sRes.timezone) setScheduleTimezone(sRes.timezone);
     } catch {
       // ignore
     }
@@ -112,13 +130,18 @@ export function App() {
     const es = new EventSource('/api/events');
     es.addEventListener('panels_changed', () => {
       loadPanels();
+      loadSchedules();
     });
     es.addEventListener('task_updated', () => {
       loadTasks();
       loadPanels();
+      loadSchedules();
     });
     es.addEventListener('tasks_cleared', () => {
       loadTasks();
+    });
+    es.addEventListener('schedules_changed', () => {
+      loadSchedules();
     });
 
     const sysTimer = setInterval(() => {
@@ -129,7 +152,7 @@ export function App() {
       es.close();
       clearInterval(sysTimer);
     };
-  }, [authReady, authenticated, loadAll, loadPanels, loadTasks]);
+  }, [authReady, authenticated, loadAll, loadPanels, loadSchedules, loadTasks]);
 
   // Smoothly dismiss the initial full-screen white SVG boot splash once auth & panels are ready
   const bootReady = authReady && (!authenticated || initialLoaded);
@@ -184,15 +207,19 @@ export function App() {
   }, [postLoginSplash]);
 
   useEffect(() => {
-    if (activeView !== 'overview' && panels.length > 0 && !panels.some((p) => p.id === activeView)) {
+    if (activeView === 'overview' || activeView === 'schedules') return;
+    if (panels.length > 0 && !panels.some((p) => p.id === activeView)) {
       setActiveView('overview');
-    } else if (activeView !== 'overview' && panels.length === 0) {
+    } else if (panels.length === 0) {
       setActiveView('overview');
     }
   }, [activeView, panels]);
 
   const activePanel = useMemo(
-    () => (activeView === 'overview' ? null : panels.find((p) => p.id === activeView) || null),
+    () =>
+      activeView === 'overview' || activeView === 'schedules'
+        ? null
+        : panels.find((p) => p.id === activeView) || null,
     [activeView, panels]
   );
 
@@ -217,6 +244,7 @@ export function App() {
     try {
       const res = await api.rescanPanels();
       setPanels(res.panels);
+      await loadSchedules();
     } finally {
       setScanning(false);
     }
@@ -264,6 +292,7 @@ export function App() {
         system={system}
         panels={panels}
         tasks={tasks}
+        schedules={schedules}
         activeView={activeView}
         onSelectView={setActiveView}
         runningTasks={runningTasks}
@@ -279,6 +308,10 @@ export function App() {
           system={system}
           panelsCount={panels.length}
           activePanel={activePanel}
+          isSchedulesView={activeView === 'schedules'}
+          schedulesEnabledCount={schedules.filter((s) => s.enabled).length}
+          schedulesTotalCount={schedules.length}
+          scheduleTimezone={scheduleTimezone}
           runningTasks={runningTasks}
           onOpenTasks={(id) => handleOpenTasks(id, runningTasks.length > 0 ? 'running' : 'all')}
           onOpenAgentDoc={() => setAgentDocOpen(true)}
@@ -288,7 +321,16 @@ export function App() {
           scanning={scanning}
         />
 
-        {activePanel ? (
+        {activeView === 'schedules' ? (
+          <SchedulesView
+            schedules={schedules}
+            timezone={scheduleTimezone}
+            onSchedulesChanged={loadSchedules}
+            onSelectPanel={setActiveView}
+            onOpenTasks={handleOpenTasks}
+            onOpenAgentDoc={() => setAgentDocOpen(true)}
+          />
+        ) : activePanel ? (
           <PanelView
             key={activePanel.id}
             panel={activePanel}
@@ -339,6 +381,8 @@ export function App() {
         system={system}
         promptConfig={promptConfig}
       />
+
+      <Toaster position="bottom-right" />
 
       <PasswordDialog
         open={passwordDialogOpen}

@@ -6,7 +6,9 @@ import fastifyStatic from '@fastify/static';
 import { AuthService, readPromptConfig, writePromptConfig } from './auth.js';
 import type { PromptConfig } from './types.js';
 import { handleGatewayRequest } from './gateway.js';
+import { describeCronZh, getNextRunDates, parseCron } from './cron.js';
 import { PanelRegistry } from './panels.js';
+import { ScheduleManager } from './scheduler.js';
 import { getSystemInfo } from './system.js';
 import { TaskManager } from './tasks.js';
 
@@ -26,7 +28,12 @@ const app = Fastify({ logger: false });
 const auth = new AuthService(ROOT_DIR);
 const registry = new PanelRegistry(ROOT_DIR, PANELS_DIR);
 const tasks = new TaskManager(DATA_DIR);
+const scheduler = new ScheduleManager(ROOT_DIR, PANELS_DIR, DATA_DIR, tasks);
 registry.startWatching();
+registry.events.on('panels_changed', () => {
+  scheduler.reloadDeclarations();
+});
+scheduler.start();
 
 // MIME types for panel static assets
 const MIME_MAP: Record<string, string> = {
@@ -168,10 +175,12 @@ app.get('/api/events', (req, reply) => {
   const onPanelsChanged = () => push('panels_changed', { ts: Date.now() });
   const onTaskUpdated = (task: unknown) => push('task_updated', task);
   const onTasksCleared = () => push('tasks_cleared', { ts: Date.now() });
+  const onSchedulesChanged = () => push('schedules_changed', { ts: Date.now() });
 
   registry.events.on('panels_changed', onPanelsChanged);
   tasks.events.on('task_updated', onTaskUpdated);
   tasks.events.on('tasks_cleared', onTasksCleared);
+  scheduler.events.on('schedules_changed', onSchedulesChanged);
 
   const ping = setInterval(() => {
     if (!res.writableEnded) res.write(': ping\n\n');
@@ -182,6 +191,7 @@ app.get('/api/events', (req, reply) => {
     registry.events.off('panels_changed', onPanelsChanged);
     tasks.events.off('task_updated', onTaskUpdated);
     tasks.events.off('tasks_cleared', onTasksCleared);
+    scheduler.events.off('schedules_changed', onSchedulesChanged);
   });
 });
 
@@ -214,9 +224,85 @@ app.get('/api/panels', async () => {
 
 app.post('/api/panels/rescan', async () => {
   registry.clearStatusCache();
+  scheduler.reloadDeclarations();
   const panels = await registry.scanPanels();
   registry.events.emit('panels_changed');
   return { ok: true, panels };
+});
+
+// --- Panel-Declared Scheduled Tasks APIs ---
+app.get('/api/schedules', async (req) => {
+  const q = (req.query || {}) as { panel?: string };
+  const panels = await registry.scanPanels();
+  return {
+    schedules: scheduler.listSchedules(panels, q.panel),
+    timezone: scheduler.getTimezone(),
+    serverTime: new Date().toISOString(),
+  };
+});
+
+app.put('/api/schedules/timezone', async (req, reply) => {
+  const body = (req.body || {}) as { timezone?: string };
+  try {
+    const timezone = scheduler.setTimezone(String(body.timezone || ''));
+    return { ok: true, timezone };
+  } catch (err) {
+    reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : '无效时区' });
+  }
+});
+
+app.post('/api/schedules/preview-cron', async (req) => {
+  const body = (req.body || {}) as { cron?: string };
+  const expr = String(body.cron || '').trim();
+  const timezone = scheduler.getTimezone();
+  try {
+    const parsed = parseCron(expr);
+    const nextRuns = getNextRunDates(parsed.raw, 3, new Date(), timezone).map((d) => d.toISOString());
+    return {
+      valid: true,
+      label: describeCronZh(parsed.raw),
+      nextRuns,
+      timezone,
+    };
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : 'Cron 表达式无效',
+      timezone,
+    };
+  }
+});
+
+app.patch('/api/schedules/:panel/:id', async (req, reply) => {
+  const { panel, id } = req.params as { panel: string; id: string };
+  const body = (req.body || {}) as { enabled?: boolean; cron?: string; resetCron?: boolean };
+  try {
+    const panels = await registry.scanPanels();
+    const schedule = scheduler.updateSchedule(panel, id, body, panels);
+    return { ok: true, schedule };
+  } catch (err) {
+    reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : '更新定时任务失败' });
+  }
+});
+
+app.post('/api/schedules/:panel/:id/run', async (req, reply) => {
+  const { panel, id } = req.params as { panel: string; id: string };
+  try {
+    const { task, conflict } = scheduler.runNow(panel, id);
+    if (conflict) {
+      reply.code(409).send({
+        ok: false,
+        conflict: true,
+        taskId: task.id,
+        task,
+        error: '该定时任务当前正在运行中',
+      });
+      return;
+    }
+    reply.code(202).send({ ok: true, taskId: task.id, task });
+  } catch (err) {
+    reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : '执行定时任务失败' });
+  }
 });
 
 // --- Unified Background Task APIs ---
@@ -342,6 +428,7 @@ if (fs.existsSync(WEB_DIST_DIR)) {
 }
 
 const shutdown = async () => {
+  scheduler.stop();
   await registry.stopWatching();
   await app.close();
   process.exit(0);

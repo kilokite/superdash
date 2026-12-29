@@ -250,6 +250,7 @@ export class PanelRegistry {
           iconColor,
           actionsCount: actions.length,
           actions,
+          schedulesCount: Array.isArray(meta.schedules) ? meta.schedules.length : 0,
           status: probed.status,
           statusText: probed.statusText,
           updatedAt: stat.mtime.toISOString(),

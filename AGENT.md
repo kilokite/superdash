@@ -46,6 +46,34 @@ panels/
 - 不写 `meta.json` 也能正常工作：主壳会自动读取 `index.html` 的 `<title>` 或目录名。
 - 若 `actions/status.{sh,mjs,py}` 向 `stdout` 输出 JSON（如 `{"status":"running","statusText":"运行中","version":"v1.24.0","port":"80 / 443"}`，`status` 支持 `running` / `warning` / `stopped` / `unknown`），主壳会自动同步状态。
 
+
+### 声明定时任务（`schedules`）
+
+板块可在 `meta.json` 中通过 `schedules` 字段声明可供用户在主壳「定时任务」页面开关和调整周期的定时任务（仅可指向当前板块 `actions/` 下已有脚本）：
+
+```json
+{
+  "name": "PostgreSQL",
+  "schedules": [
+    {
+      "id": "nightly-backup",
+      "name": "每日全库逻辑备份",
+      "description": "自动执行 pg_dumpall 压缩归档",
+      "action": "backup",
+      "cron": "0 3 * * *",
+      "enabled": false,
+      "body": {},
+      "lock": "pg-backup",
+      "timeoutSec": 600
+    }
+  ]
+}
+```
+
+- `cron` 为标准 5 位表达式（`分 时 日 月 周`），默认按主壳配置的时区（默认 `Asia/Shanghai`）调度。
+- `enabled` 建议默认 `false`；用户在「定时任务」页面修改的开关状态与自定义周期持久化在 `data/schedules.json`，不覆写板块源码，且修改 `meta.json` 后自动热重载。
+- 定时触发复用后台任务引擎（支持并发锁 `lock`、实时日志、进度解析与超时保护）。
+
 ---
 
 ## 2. 脚本网关 API（3 种执行模式）

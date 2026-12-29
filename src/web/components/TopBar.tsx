@@ -1,4 +1,5 @@
 import {
+  CalendarClock,
   ChevronRight,
   Compass,
   ExternalLink,
@@ -17,6 +18,10 @@ interface TopBarProps {
   system: SystemInfo | null;
   panelsCount: number;
   activePanel: PanelInfo | null;
+  isSchedulesView?: boolean;
+  schedulesEnabledCount?: number;
+  schedulesTotalCount?: number;
+  scheduleTimezone?: string;
   runningTasks: TaskRecord[];
   onOpenTasks: (taskId?: string) => void;
   onOpenAgentDoc: () => void;
@@ -32,6 +37,10 @@ export function TopBar({
   system,
   panelsCount,
   activePanel,
+  isSchedulesView = false,
+  schedulesEnabledCount = 0,
+  schedulesTotalCount = 0,
+  scheduleTimezone = 'Asia/Shanghai',
   runningTasks,
   onOpenTasks,
   onOpenAgentDoc,
@@ -44,11 +53,13 @@ export function TopBar({
   const firstRunning = runningTasks[0];
 
   const rootLabel = activePanel ? '服务板块' : 'SuperDash';
-  const leafLabel = activePanel
-    ? activePanel.name
-    : isEmptyOverview
-      ? '首次启动引导'
-      : '服务总览';
+  const leafLabel = isSchedulesView
+    ? '定时任务'
+    : activePanel
+      ? activePanel.name
+      : isEmptyOverview
+        ? '首次启动引导'
+        : '服务总览';
 
   return (
     <header className="flex h-[56px] shrink-0 items-center justify-between border-b border-[#EFEFF3] bg-white px-6 sm:px-9">
@@ -77,7 +88,9 @@ export function TopBar({
           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" />
 
           <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[#111114]">
-            {activePanel ? (
+            {isSchedulesView ? (
+              <CalendarClock className="h-[14px] w-[14px] shrink-0 text-[#52525B]" strokeWidth={1.8} />
+            ) : activePanel ? (
               <Server className="h-[14px] w-[14px] shrink-0 text-[#52525B]" strokeWidth={1.8} />
             ) : (
               <Compass className="h-[14px] w-[14px] shrink-0 text-[#52525B]" strokeWidth={1.8} />
@@ -88,9 +101,20 @@ export function TopBar({
 
         {/* Quiet borderless path chip (matches refined Figma 25:214 & 22:142) */}
         <div className="hidden md:inline-flex items-center gap-1.5 rounded-[6px] bg-[#F7F7F9] px-2 py-[3px] text-[11px] text-[#71717A]">
-          {!activePanel && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#16A34A]" />}
+          {!activePanel && (
+            <span
+              className={cn(
+                'h-1.5 w-1.5 shrink-0 rounded-full',
+                isSchedulesView && schedulesEnabledCount === 0 ? 'bg-[#A1A1AA]' : 'bg-[#16A34A]'
+              )}
+            />
+          )}
           <span className="max-w-[280px] truncate font-mono">
-            {activePanel ? activePanel.entryFile : system?.panelsDir || '/opt/superdash/panels'}
+            {isSchedulesView
+              ? scheduleTimezone
+              : activePanel
+                ? activePanel.entryFile
+                : system?.panelsDir || '/opt/superdash/panels'}
           </span>
         </div>
       </div>

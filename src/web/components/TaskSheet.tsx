@@ -252,8 +252,13 @@ export function TaskSheet({
                     size="lg"
                   />
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate font-mono text-[14px] font-semibold text-[#111114]">
-                      {activeTask.panel} / {activeTask.scriptFile}
+                    <span className="flex items-center gap-1.5 truncate font-mono text-[14px] font-semibold text-[#111114]">
+                      <span className="truncate">{activeTask.panel} / {activeTask.scriptFile}</span>
+                      {activeTask.trigger === 'schedule' && (
+                        <span className="shrink-0 rounded-[5px] bg-[#EFF6FF] px-1.5 py-[1px] font-sans text-[10px] font-medium text-[#1D4ED8]">
+                          定时
+                        </span>
+                      )}
                     </span>
                     <span className="truncate font-mono text-[11px] text-[#71717A]">
                       {activeTask.endpoint}
@@ -420,8 +425,13 @@ export function TaskSheet({
                         size="md"
                       />
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="truncate text-[13px] font-medium text-[#111114]">
-                          {t.label || `${t.panel} / ${t.scriptFile}`}
+                        <span className="flex items-center gap-1.5 truncate text-[13px] font-medium text-[#111114]">
+                          <span className="truncate">{t.label || `${t.panel} / ${t.scriptFile}`}</span>
+                          {t.trigger === 'schedule' && (
+                            <span className="shrink-0 rounded-[5px] bg-[#EFF6FF] px-1.5 py-[1px] text-[10px] font-medium text-[#1D4ED8]">
+                              定时
+                            </span>
+                          )}
                         </span>
                         <span className="truncate font-mono text-[11px] text-[#71717A]">
                           {t.panel} / {t.scriptFile}{' '}

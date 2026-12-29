@@ -4,9 +4,9 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { TaskRecord, TaskStatus } from './types.js';
+import type { TaskRecord, TaskStatus, TaskTrigger } from './types.js';
 
-const MAX_HISTORY = 50;
+const MAX_HISTORY = 60;
 
 // Strip common ANSI escape sequences for clean browser display
 function stripAnsi(str: string): string {
@@ -42,6 +42,7 @@ export class TaskManager {
   private indexFile: string;
   private tasks: TaskRecord[] = [];
   private activeProcesses = new Map<string, ChildProcess>();
+  private activeTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
   private activeLocks = new Map<string, string>(); // lockKey -> taskId
   private streams = new Map<string, EventEmitter>();
   public readonly events = new EventEmitter();
@@ -124,6 +125,7 @@ export class TaskManager {
       method: input.method,
       endpoint: input.endpoint,
       mode: 'sync',
+      trigger: 'manual',
       status: input.exitCode === 0 ? 'success' : 'failed',
       progress: 100,
       exitCode: input.exitCode,
@@ -139,6 +141,30 @@ export class TaskManager {
     return record;
   }
 
+  private killChildGroup(child: ChildProcess): void {
+    if (!child.pid) return;
+    try {
+      if (process.platform === 'win32') {
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      } else {
+        process.kill(-child.pid, 'SIGTERM');
+        setTimeout(() => {
+          try {
+            if (child.pid) process.kill(-child.pid, 'SIGKILL');
+          } catch {
+            // already exited
+          }
+        }, 2500).unref();
+      }
+    } catch {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   public startAsyncTask(
     meta: {
       panel: string;
@@ -148,6 +174,9 @@ export class TaskManager {
       endpoint: string;
       lock?: string;
       label?: string;
+      trigger?: TaskTrigger;
+      scheduleId?: string;
+      timeoutMs?: number;
     },
     spec: SpawnSpec
   ): { task: TaskRecord; conflict?: boolean } {
@@ -184,6 +213,8 @@ export class TaskManager {
       method: meta.method,
       endpoint: meta.endpoint,
       mode: 'async',
+      trigger: meta.trigger || 'manual',
+      scheduleId: meta.scheduleId,
       lock: meta.lock,
       label: meta.label,
       status: 'running',
@@ -222,6 +253,11 @@ export class TaskManager {
 
     const finalize = (status: TaskStatus, exitCode: number | null) => {
       if (record.status !== 'running') return;
+      const tmr = this.activeTimeouts.get(id);
+      if (tmr) {
+        clearTimeout(tmr);
+        this.activeTimeouts.delete(id);
+      }
       record.status = status;
       record.exitCode = exitCode;
       record.endedAt = new Date().toISOString();
@@ -239,6 +275,19 @@ export class TaskManager {
       this.streams.delete(id);
       this.events.emit('task_updated', record);
     };
+
+    if (meta.timeoutMs && meta.timeoutMs > 0) {
+      const tmr = setTimeout(() => {
+        if (record.status !== 'running') return;
+        const msg = `\n[SuperDash] 任务执行超时 (${Math.round(meta.timeoutMs! / 1000)}s)，已自动终止\n`;
+        logStream.write(msg);
+        emitter.emit('chunk', msg);
+        this.killChildGroup(child);
+        finalize('failed', 124);
+      }, meta.timeoutMs);
+      tmr.unref();
+      this.activeTimeouts.set(id, tmr);
+    }
 
     child.on('error', (err) => {
       const msg = `\n[SuperDash] 启动脚本失败: ${err.message}\n`;
@@ -261,6 +310,12 @@ export class TaskManager {
     if (!record) return null;
     if (record.status !== 'running') return record;
 
+    const tmr = this.activeTimeouts.get(id);
+    if (tmr) {
+      clearTimeout(tmr);
+      this.activeTimeouts.delete(id);
+    }
+
     const child = this.activeProcesses.get(id);
     record.status = 'cancelled';
     record.endedAt = new Date().toISOString();
@@ -279,27 +334,8 @@ export class TaskManager {
       emitter.emit('chunk', note);
     }
 
-    if (child && child.pid) {
-      try {
-        if (process.platform === 'win32') {
-          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-        } else {
-          process.kill(-child.pid, 'SIGTERM');
-          setTimeout(() => {
-            try {
-              if (child.pid) process.kill(-child.pid, 'SIGKILL');
-            } catch {
-              // already exited
-            }
-          }, 2500).unref();
-        }
-      } catch {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // ignore
-        }
-      }
+    if (child) {
+      this.killChildGroup(child);
     }
 
     record.pid = null;
@@ -355,26 +391,23 @@ export class TaskManager {
       'X-Accel-Buffering': 'no',
     });
 
-    const sendEvent = (event: string | null, data: unknown) => {
+    const sendEvent = (event: string, data: unknown) => {
       if (res.writableEnded) return;
-      if (event) res.write(`event: ${event}\n`);
-      const payload = typeof data === 'string' ? data : JSON.stringify(data);
-      for (const line of payload.split('\n')) {
-        res.write(`data: ${line}\n`);
-      }
-      res.write('\n');
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
-    // 1. Replay persisted log from byte 0
+    // 1. Send current task metadata
+    sendEvent('meta', record);
+
+    // 2. Replay historical log from disk
     const logPath = this.getLogPath(id);
     if (fs.existsSync(logPath)) {
       const existing = fs.readFileSync(logPath, 'utf8');
       if (existing) {
-        sendEvent('log', { text: existing });
+        sendEvent('log', { text: existing, progress: record.progress });
       }
     }
 
-    // 2. If already done, emit done and close immediately
     if (record.status !== 'running') {
       sendEvent('done', record);
       res.end();
