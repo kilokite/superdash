@@ -8,6 +8,7 @@ import {
   FileText,
   Flame,
   Inbox,
+  LayoutGrid,
   Search,
   Terminal,
 } from 'lucide-react';
@@ -33,7 +34,7 @@ export function Overview({
   onOpenTasks,
 }: OverviewProps) {
   const [query, setQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
+  const [viewMode, setViewMode] = useState<'grid' | 'list' | 'board'>('grid');
 
   const runningTasks = useMemo(() => tasks.filter((t) => t.status === 'running'), [tasks]);
   const completedTasks = useMemo(() => tasks.filter((t) => t.status !== 'running'), [tasks]);
@@ -257,6 +258,19 @@ export function Overview({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => setViewMode('grid')}
+                className={cn(
+                  'sd-pressable inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] cursor-pointer',
+                  viewMode === 'grid'
+                    ? 'bg-[#F1F1F4] font-medium text-[#111114]'
+                    : 'text-[#71717A] hover:text-[#111114]'
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>服务网格</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setViewMode('list')}
                 className={cn(
                   'sd-pressable inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] cursor-pointer',
@@ -293,8 +307,88 @@ export function Overview({
           </button>
         </div>
 
-        {/* 4. Board View (3-Column Nested Gray Trays) OR List View */}
-        {viewMode === 'board' ? (
+        {/* 4. Default Service Grid View OR Board View OR List View */}
+        {viewMode === 'grid' ? (
+          filteredPanels.length === 0 ? (
+            <div
+              key="grid-empty"
+              className="sd-view-enter rounded-xl border border-[#EAEAEF] bg-white px-4 py-12 text-center text-xs text-[#9A9AA6]"
+            >
+              {query ? '无匹配服务' : '暂无服务板块'}
+            </div>
+          ) : (
+            <div
+              key="grid"
+              className="sd-view-enter grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {filteredPanels.map((p) => {
+                const running = runningByPanel.get(p.id);
+                const badgeClass = running
+                  ? 'bg-[#FFF3E8] text-[#C2410C]'
+                  : p.status === 'running'
+                    ? 'bg-[#EAFBF0] text-[#15803D]'
+                    : p.status === 'warning'
+                      ? 'bg-[#FFF3E8] text-[#C2410C]'
+                      : 'bg-[#F1F1F4] text-[#71717A]';
+                const badgeLabel = running
+                  ? running.progress !== null
+                    ? `进行中 ${running.progress}%`
+                    : '任务中'
+                  : p.statusText || (p.status === 'running' ? '运行中' : '未运行');
+
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => onSelectPanel(p.id)}
+                    className="sd-card-interactive group flex w-full flex-col gap-2.5 rounded-xl border border-[#EAEAEF] bg-white px-4 pb-3 pt-3.5 text-left sd-shadow-xs cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2">
+                        <PanelIcon
+                          panelId={p.id}
+                          iconUrl={p.iconUrl}
+                          iconName={p.iconName}
+                          iconColor={p.iconColor}
+                          size="sm"
+                        />
+                        <span className="font-mono text-[10px] font-medium tracking-[0.06em] text-[#71717A] uppercase">
+                          {p.category}
+                        </span>
+                      </span>
+                      <span className={cn('rounded-[6px] px-2 py-[3px] text-[11px] font-medium', badgeClass)}>
+                        {badgeLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-0.5">
+                      <span className="truncate text-[13px] text-[#71717A]">{p.name}</span>
+                      <div className="flex items-baseline gap-2">
+                        <span className="truncate text-[20px] font-semibold tracking-[-0.02em] text-[#111114] tabular-nums">
+                          {p.port ? `:${p.port}` : p.version || p.id}
+                        </span>
+                        {p.port && p.version && (
+                          <span className="font-mono text-[11px] text-[#9A9AA6]">{p.version}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="h-px w-full bg-[#EFEFF3]" />
+
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="truncate font-mono text-[#71717A]">
+                        {p.path} · {p.actionsCount} 脚本
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 font-medium text-[#111114] transition-transform duration-200 group-hover:translate-x-0.5">
+                        打开面板 →
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        ) : viewMode === 'board' ? (
           <div
             key="board"
             className="sd-view-enter grid grid-cols-1 items-start gap-4 lg:grid-cols-3"

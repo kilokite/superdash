@@ -227,7 +227,7 @@ export function App() {
 
   const handleOpenTasks = useCallback(
     (taskId?: string, initialTab: 'all' | 'running' | 'completed' = 'all') => {
-      if (taskId) setSelectedTaskId(taskId);
+      setSelectedTaskId(taskId ?? null);
       setTaskSheetFilter(initialTab);
       setTaskSheetOpen(true);
     },
